@@ -345,11 +345,16 @@ begin
     Env := Env.WithValues(['WAYLAND_DISPLAY=private']);
     var Args: TArgs := ['weston'];
     if Command(Env, ['weston', '--help']).Contains('--renderer=') then
-      Args := Args + ['--backend=headless', '--renderer=pixman']
+      Args := Args + ['--backend=headless', '--renderer=pixman', '--no-config', '--scale=' + Scale.ToString]
     else
-      Args := Args + ['--backend=headless-backend.so', '--use-pixman'];
-    FServer := TChild.Create(Env, Args + ['--socket=private', '--idle-time=0', '--no-config',
-      '--width=1440', '--height=900', '--scale=' + Scale.ToString], Logs + 'weston-' + Scale.ToString + '.log');
+    begin
+      // Weston 8 accepts --scale on X11 but only the output configuration on headless.
+      var Config := FHome + '/weston.ini';
+      WriteText(Config, '[output]'#10'name=headless'#10'mode=1440x900'#10'scale=' + Scale.ToString + #10);
+      Args := Args + ['--backend=headless-backend.so', '--use-pixman', '--config=' + Config];
+    end;
+    FServer := TChild.Create(Env, Args + ['--socket=private', '--idle-time=0',
+      '--width=1440', '--height=900'], Logs + 'weston-' + Scale.ToString + '.log');
     FServer.Await(function: Boolean begin Result := FileExists(FHome + '/private') end);
   end;
 end;

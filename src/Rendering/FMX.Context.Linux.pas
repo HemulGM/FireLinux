@@ -166,10 +166,53 @@ begin
   ITextureAccess(Texture).Handle := 0;
 end;
 
+procedure SetTextureFilters(const Texture: TTexture);
+const
+  Filters: array[TTextureFilter] of Integer = (GL_NEAREST, GL_LINEAR);
+  MipFilters: array[TTextureFilter] of Integer = (GL_NEAREST_MIPMAP_NEAREST, GL_LINEAR_MIPMAP_LINEAR);
+begin
+  if TTextureStyle.MipMaps in Texture.Style then
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, MipFilters[Texture.MinFilter])
+  else
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, Filters[Texture.MinFilter]);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, Filters[Texture.MagFilter]);
+end;
+
 class procedure TCustomContextOpenGL.DoUpdateTexture(const Texture: TTexture; const Bits: Pointer; const Pitch: Integer);
+var
+  Converted: TArray<TAlphaColor>;
 begin
   if (Bits = nil) or (Texture.Handle = 0) then
     Exit;
+  var PixelSize := PixelFormatBytes[Texture.PixelFormat];
+  var Format := GL_BGRA;
+  var Data := Bits;
+  var Stride := Pitch;
+  // FMX uses RGBX/BGRX. A shorter pitch can also describe packed 24-bit rows.
+  if (Texture.PixelFormat in [TPixelFormat.RGB, TPixelFormat.BGR]) and
+    (Pitch < Int64(Texture.Width) * 4) then
+  begin
+    PixelSize := 3;
+    if Texture.PixelFormat = TPixelFormat.RGB then
+      Format := GL_RGB
+    else
+      Format := GL_BGR;
+  end;
+  if (PixelSize = 0) or (Pitch < Int64(Texture.Width) * PixelSize) then
+    raise EContext3DException.Create('Invalid OpenGL texture row pitch or pixel format');
+  if Texture.PixelFormat = TPixelFormat.RGBA then
+    Format := GL_RGBA
+  else if (PixelSize <> 3) and (Texture.PixelFormat <> TPixelFormat.BGRA) then
+  begin
+    // In particular, the unused byte of RGBX must not become the alpha channel.
+    SetLength(Converted, NativeInt(Texture.Width) * Texture.Height);
+    for var Y := 0 to Texture.Height - 1 do
+      ScanlineToAlphaColor(PByte(Bits) + NativeInt(Y) * Pitch, @Converted[NativeInt(Y) * Texture.Width],
+        Texture.Width, Texture.PixelFormat);
+    Data := Pointer(Converted);
+    PixelSize := 4;
+    Stride := Texture.Width * PixelSize;
+  end;
   MakeCurrent;
   var Previous: Integer;
   glGetIntegerv(GL_TEXTURE_BINDING_2D, @Previous);
@@ -177,13 +220,24 @@ begin
   glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
   try
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, Pitch div 4);
-    var Format := GL_BGRA;
-    if Texture.PixelFormat = TPixelFormat.RGBA then
-      Format := GL_RGBA;
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Texture.Width, Texture.Height, Format, GL_UNSIGNED_BYTE, Bits);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+    if Stride mod PixelSize = 0 then
+    begin
+      glPixelStorei(GL_UNPACK_ROW_LENGTH, Stride div PixelSize);
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Texture.Width, Texture.Height, Format, GL_UNSIGNED_BYTE, Data);
+    end
+    else
+    begin
+      // GL_UNPACK_ROW_LENGTH counts whole pixels, not bytes of padding.
+      glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+      for var Y := 0 to Texture.Height - 1 do
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, Y, Texture.Width, 1, Format, GL_UNSIGNED_BYTE,
+          PByte(Data) + NativeInt(Y) * Stride);
+    end;
     if TTextureStyle.MipMaps in Texture.Style then
       glGenerateMipmap(GL_TEXTURE_2D);
+    SetTextureFilters(Texture);
   finally
     glPopClientAttrib;
     glBindTexture(GL_TEXTURE_2D, Previous);
@@ -326,6 +380,12 @@ procedure TCustomContextOpenGL.DoEndScene;
 begin
   Resolve;
   glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, FPrevious);
+  if (Texture <> nil) and (TTextureStyle.MipMaps in Texture.Style) then
+  begin
+    glBindTexture(GL_TEXTURE_2D, FImage);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    SetTextureFilters(Texture);
+  end;
   glPopAttrib;
   if Parent is TLinuxWindowHandle then
     FlushOpenGLBuffer(TLinuxWindowHandle(Parent).Window, FImage);
@@ -355,9 +415,19 @@ begin
   end;
 end;
 
+procedure Toggle(Cap: Cardinal; Enabled: Boolean);
+begin
+  if Enabled then
+    glEnable(Cap)
+  else
+    glDisable(Cap);
+end;
+
 procedure TCustomContextOpenGL.DoClear(const Targets: TClearTargets; const Color: TAlphaColor; const Depth: Single; const Stencil: Cardinal);
 begin
   var Mask: Cardinal := 0;
+  // Clear can precede the first draw batch or follow a scissor state change.
+  Toggle(GL_SCISSOR_TEST, CurrentStates[TContextState.csScissorOn]);
   glPushAttrib(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT or GL_STENCIL_BUFFER_BIT);
   if TClearTarget.Color in Targets then
   begin
@@ -379,14 +449,6 @@ begin
   end;
   glClear(Mask);
   glPopAttrib;
-end;
-
-procedure Toggle(Cap: Cardinal; Enabled: Boolean);
-begin
-  if Enabled then
-    glEnable(Cap)
-  else
-    glDisable(Cap);
 end;
 
 procedure TCustomContextOpenGL.ApplyState;
@@ -552,8 +614,6 @@ begin
 end;
 
 procedure TCustomContextOpenGL.DoSetShaderVariable(const Name: string; const Texture: TTexture);
-const
-  Filters: array[TTextureFilter] of Integer = (GL_NEAREST, GL_LINEAR);
 begin
   var Location := Uniform(Name);
   if Location < 0 then
@@ -570,8 +630,7 @@ begin
     if Texture.Handle = 0 then
       Texture.Initialize;
     glBindTexture(GL_TEXTURE_2D, Texture.Handle);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, Filters[Texture.MinFilter]);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, Filters[Texture.MagFilter]);
+    SetTextureFilters(Texture);
   end
   else
     glBindTexture(GL_TEXTURE_2D, 0);

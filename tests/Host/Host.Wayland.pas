@@ -190,7 +190,7 @@ begin
     Advertise(@wl_seat_interface, 5);
     if Mode = 'v1' then
       Advertise(@zwp_text_input_manager_v1_interface, 1)
-    else if not TRegEx.IsMatch(Mode, '^(batches|edit|memo|readonly|password|touch)$') then
+    else if not TRegEx.IsMatch(Mode, '^(batches|edit|memo|readonly|password|touch|zoom)$') then
       Advertise(@wl_data_device_manager_interface, IfThen(Mode = 'legacy', 1, 3));
   end;
 end;
@@ -232,7 +232,7 @@ begin
   else if Binding.Kind = @wl_seat_interface then
   begin
     var Caps := 1;
-    if FMode = 'touch' then
+    if (FMode = 'touch') or (FMode = 'zoom') then
       Caps := 4
     else if FMode = 'v1' then
       Caps := 2
@@ -347,7 +347,7 @@ begin
       end
       else if FInput <> nil then
         Send(FInput, 'enter', [Obj])
-      else if FMode = 'touch' then
+      else if (FMode = 'touch') or (FMode = 'zoom') then
         Touch
       else if FMode = 'layout' then
         Send(Obj, 'enter', [FMainOutput])
@@ -538,6 +538,17 @@ procedure TServer.Touch;
   end;
 
 begin
+  if FMode = 'zoom' then
+  begin
+    Down(0);
+    Down(1);
+    Contact('motion', [1, 1, 160 * 256, 50 * 256]);
+    Contact('motion', [2, 1, 70 * 256, 50 * 256]);
+    Up(1);
+    Up(0);
+    FComplete := True;
+    Exit;
+  end;
   for var I := 1 to 2 do
   begin
     Down(0);

@@ -8,6 +8,7 @@ param(
   [string]$BuildDir,
   [string]$StyleDir,
   [string]$Match,
+  [string]$FmxLinux = $env:FIRELINUX_FMXLINUX,
   [switch]$BuildOnly,
   [switch]$RunOnly,
   [switch]$SkipGpu,
@@ -29,11 +30,26 @@ if (!$RunOnly) {
     Where-Object { Test-Path "$($_.FullName)\libgcc.a" } | Sort-Object { [int]($_.Name -replace '\D.*','') } | Select-Object -Last 1
   if (!$gcc -or !(Test-Path "$Sdk\usr\lib\x86_64-linux-gnu\libc.so.6")) { throw "Incomplete Linux64 SDK: $Sdk" }
   $lib = "$Bds\lib\linux64\$Config"
+  # --no-config omits the GetIt library path configured in RAD Studio.
+  $fmxLib = $lib
+  if ($FmxLinux -or !(Test-Path -LiteralPath "$lib\FMX.Forms.dcu")) {
+    if (!$FmxLinux) {
+      $common = $env:BDSCOMMONDIR
+      if (!$common) { $common = Join-Path ([Environment]::GetFolderPath('CommonDocuments')) 'Embarcadero\Studio\37.0' }
+      $FmxLinux = Join-Path $common 'CatalogRepository\FmxLinux\1.82'
+    }
+    $fmxLib = Join-Path $FmxLinux "lib\$Config"
+    if (!(Test-Path -LiteralPath "$fmxLib\FMX.Forms.dcu" -PathType Leaf)) {
+      throw "Missing $fmxLib\FMX.Forms.dcu. Pass -FmxLinux <FmxLinux package directory>."
+    }
+    $fmxLib = (Resolve-Path -LiteralPath $fmxLib).Path
+  }
   $dcc = "$Bds\bin\dcclinux64.exe"
   $src = "$repo\src"
   $paths = @($src, "$src\Compatibility", "$src\Backends\Wayland", "$src\Backends\Wayland\Protocols",
     "$src\Backends\X11", "$src\Rendering", "$src\Dialogs", "$repo\samples\Hello", $PSScriptRoot,
     "$PSScriptRoot\Host")
+  if ($fmxLib -ne $lib) { $paths += $fmxLib }
   $defines = @('FRAMEWORK_FMX', $Config.ToUpperInvariant())
   New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
   # Never reuse a DCU from a different checkout, SDK, test define or build mode.

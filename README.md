@@ -673,6 +673,12 @@ FireLinux avoids a round trip through a CPU bitmap on each such frame.
   compatibility GL, `EGL_KHR_surfaceless_context` and the Wayland or X11 EGL platform.
   Main and worker contexts share textures. Join worker threads before shutdown.
 
+For OpenGL uploads, `TTexture.UpdateTexture` takes the row pitch in bytes. For
+`TPixelFormat.RGB` and `BGR`, a pitch of at least `4 * Width` selects FireMonkey's
+RGBX or BGRX layout with opaque alpha. A pitch from `3 * Width` up to but excluding
+`4 * Width` selects packed 24-bit pixels. Repack 24-bit rows if their padding would
+make them look like four-byte pixels. Shorter rows raise `EContext3DException`.
+
 Unavailable window presentation, transparent windows and popups use the raster path
 with the selected renderer. Set `FIRELINUX_GPU_PRESENT=0` to force this path. An
 embedded `TViewport3D` still needs BGRA readback for composition with Cairo controls.

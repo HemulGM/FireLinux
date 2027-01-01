@@ -9,6 +9,10 @@ Run the suite from PowerShell in the repository root:
 `-Sdk` points to the local Linux64 sysroot with `usr\lib\x86_64-linux-gnu\libc.so.6`
 and `usr\lib\gcc\x86_64-linux-gnu\<version>\libgcc.a`. You can also set `FIRELINUX_SDK`.
 The script uses `BDS` or the Delphi 13 registry entry. Override it with `-Bds` if necessary.
+If the Delphi Linux64 library lacks `FMX.Forms.dcu`, the script looks for the GetIt package
+`CatalogRepository\FmxLinux\1.82` under `BDSCOMMONDIR` or the standard Delphi 13 public documents
+directory. Pass `-FmxLinux <package directory>` or set `FIRELINUX_FMXLINUX` for another location.
+The package must contain `lib\<Config>\FMX.Forms.dcu` and the matching Linux resources.
 Use the installed Delphi Linux64 compiler, framework units and resources. The Linux64 library path must
 include `DUnitX.TestFramework`, `DUnitX.Filters` and `DUnitX.Loggers.XML.JUnit` (included with Delphi 13).
 The runner leaves Delphi sources in the local installation. DUnitX is only needed for the test projects.
@@ -40,10 +44,12 @@ sudo apt install dbus-daemon libglib2.0-0t64 libgtk-3-0t64 libgdk-pixbuf-2.0-0 \
   libvulkan1 mesa-vulkan-drivers fonts-noto-core fonts-noto-cjk adwaita-icon-theme shared-mime-info
 ```
 
-These package names apply to Ubuntu 26.04 with Weston 14. Older distributions may use `libglib2.0-0`
-and `libgtk-3-0`. The [Wayland fixture](Host/Host.Wayland.pas) uses libwayland-server with the protocol
+These package names apply to Ubuntu 26.04 with Weston 14. On Ubuntu 20.04 use `dbus`, `libglib2.0-0`,
+`libgtk-3-0` and `libgdk-pixbuf2.0-0` for the first four packages. Weston 8 reads the headless display
+scale from a private `weston.ini` and runs the nested input tests with desktop-shell.
+The [Wayland fixture](Host/Host.Wayland.pas) uses libwayland-server with the protocol
 descriptors already in `src`. The nested input tests use Weston's X11 backend with the Pixman renderer
-and kiosk shell. The host starts the [GDBus portal](Host/Host.Portal.pas) and [GTK 3 XDND peer](Host/Host.Gtk.pas)
+and, on newer versions, kiosk-shell. The host starts the [GDBus portal](Host/Host.Portal.pas) and [GTK 3 XDND peer](Host/Host.Gtk.pas)
 in separate processes. These test services do not add dependencies to FireLinux applications.
 
 ## Options and results
@@ -140,12 +146,13 @@ inside a single native block.
   receives local file URIs and UTF-8 text larger than 1 MiB via XDND.
 - Wayland: Weston at scales 1 and 2, generated input within the client, lifetime of published surfaces,
   and a socket-pair fixture for moving a window to a 2× output and unplugging it, xdg-shell capabilities,
-  touch gestures, text-input v1/v3,
+  touch gestures including the distance delivered to an FMX form during a pinch, text-input v1/v3,
   password privacy, Unicode deletion, drag sources, targets, cancellation and transfers larger than 1 MiB.
 - A separate Weston inside Xvfb delivers `wl_keyboard` events for repeat, modifier release, loss of focus,
   Compose, AltGr and live US/Russian layout changes. `wl-copy` and `wl-paste` exchange text, PNG pixels
   and URI lists with a focused FireLinux client in both directions.
-- Rendering: Cairo/Pango, PNG and JPEG, pixel readback, moving 3D meshes, multisampling, Vulkan partial
+- Rendering: Cairo/Pango, PNG and JPEG, pixel readback, moving 3D meshes, multisampling,
+  OpenGL RGB and BGR uploads, scissored clears and mipmap filters, Vulkan partial
   updates, fullscreen transitions and direct versus raster presentation. Each renderer checks rounded
   corners, transparent padding and translucent pixels, then compares its Wayland and X11 frames byte for byte.
   The runner requests software GL. On Mesa with a mapped

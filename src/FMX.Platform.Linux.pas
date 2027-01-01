@@ -212,7 +212,9 @@ begin
   Event.Location := Handle.FContacts[0].Location;
   Event.TapLocation := Handle.FContacts[High(Handle.FContacts)].Location;
   Event.Angle := Delta.Angle;
-  Event.Distance := Round(Delta.Offset);
+  // FMX reports the current separation, while Delta.Offset is relative to touch-down.
+  if Length(Handle.FContacts) = 2 then
+    Event.Distance := Round(Event.Location.Distance(Event.TapLocation));
   if Kind in [TInteractiveGesture.DoubleTap, TInteractiveGesture.TwoFingerTap, TInteractiveGesture.PressAndTap] then
     Event.Flags := [TInteractiveGestureFlag.gfBegin, TInteractiveGestureFlag.gfEnd]
   else if Phase = TGesturePhase.Start then

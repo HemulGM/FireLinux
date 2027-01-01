@@ -22,6 +22,17 @@ type
     procedure GesturesAndCancellation;
   end;
 
+  [TestFixture]
+  TZoomTests = class
+  private
+    FStart, FUpdate, FFinish: Integer;
+    FFinished: Boolean;
+    procedure OnGesture(Sender: TObject; const Info: TGestureEventInfo; var Handled: Boolean);
+  public
+    [Test]
+    procedure ContactDistance;
+  end;
+
   TReceiver = class
     F6Down, F6Up, Clicks, Wheel, PhysicalDown, PhysicalUp: Integer;
     procedure Down(Sender: TObject; var Key: Word; var C: Char; Shift: TShiftState);
@@ -195,6 +206,40 @@ begin
   // The backend can attach its first buffer only when the client provides a paint handler.
 end;
 
+procedure TZoomTests.OnGesture(Sender: TObject; const Info: TGestureEventInfo; var Handled: Boolean);
+begin
+  if Info.GestureID <> igiZoom then
+    Exit;
+  Handled := True;
+  if TInteractiveGestureFlag.gfBegin in Info.Flags then
+    FStart := Info.Distance
+  else if TInteractiveGestureFlag.gfEnd in Info.Flags then
+  begin
+    FFinish := Info.Distance;
+    FFinished := True;
+  end
+  else
+    FUpdate := Info.Distance;
+end;
+
+procedure TZoomTests.ContactDistance;
+begin
+  var Form := TForm.CreateNew(nil);
+  try
+    Form.SetBounds(0, 0, 320, 220);
+    Form.OnGesture := OnGesture;
+    Form.Show;
+    AddGestureRecognizer(FormToWnd(Form), Ord(TInteractiveGesture.Zoom));
+    WaitFor(function: Boolean begin Result := FFinished end, 'zoom end');
+    // The first contact stays at x=40. The second moves from 100 to 160 and then 70.
+    Assert.AreEqual(120, FStart, 'Zoom start');
+    Assert.AreEqual(30, FUpdate, 'Zoom inwards');
+    Assert.AreEqual(30, FFinish, 'Zoom end');
+  finally
+    Form.Free;
+  end;
+end;
+
 procedure TTouchTests.GesturesAndCancellation;
 begin
   var Info := Default(TWindowBinding);
@@ -231,6 +276,8 @@ begin
     RunFixture(TClipboardTests)
   else if ParamStr(1) = 'touch' then
     RunFixture(TTouchTests)
+  else if ParamStr(1) = 'zoom' then
+    RunFixture(TZoomTests)
   else
     RunFixture(TInputTests);
 end.

@@ -36,8 +36,14 @@ begin
   WriteText(Config, '[keyboard]'#10'keymap_layout=' + Layout + #10'keymap_options=' + Options +
     #10'repeat-delay=250'#10'repeat-rate=25'#10);
   // XTEST drives the private X server; the application sees a real Wayland seat and keyboard.
-  FServer := TChild.Create(Host, ['weston', '--backend=x11', '--renderer=pixman', '--shell=kiosk-shell.so',
-    '--socket=nested', '--width=900', '--height=700', '--idle-time=0', '--config=' + Config], Dir + 'weston.log');
+  var Args: TArgs := ['weston'];
+  if Command(Host, ['weston', '--help']).Contains('--renderer=') then
+    Args := Args + ['--backend=x11', '--renderer=pixman', '--shell=kiosk-shell.so']
+  else
+    // Weston 8 on Ubuntu 20.04 predates kiosk-shell.
+    Args := Args + ['--backend=x11-backend.so', '--use-pixman', '--shell=desktop-shell.so'];
+  FServer := TChild.Create(Host, Args + ['--socket=nested', '--width=900', '--height=700',
+    '--idle-time=0', '--config=' + Config], Dir + 'weston.log');
   FServer.Await(function: Boolean
     begin
       Result := FileExists(Host.Get('HOME') + '/nested') and FServer.Output.Contains('window id ');

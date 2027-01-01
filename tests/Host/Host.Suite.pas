@@ -324,6 +324,7 @@ begin
   Run('PlatformChecks', ['--wayland-remap'], '-remap');
   Run('DisplayChecks', ['1', 'layout'], '-layout', nil, WaylandCheck);
   Run('InputChecks', ['touch'], '-touch', nil, WaylandCheck);
+  Run('InputChecks', ['zoom'], '-zoom', nil, WaylandCheck);
   for var Mode in TArgs.Create('old', 'modern') do
     Run('WindowChecks', nil, '-' + Mode, ['FMX_TEST_WM_MODE=' + Mode], WaylandCheck);
   Run('TextInputChecks', nil, '-batches', nil, WaylandCheck);
